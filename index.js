@@ -5,15 +5,17 @@
 const fs = require("fs");
 const path = require("path");
 const https = require("https");
-const ytdl = require("ytdl-core");
-const ffmpeg = require("fluent-ffmpeg");
+const { Ytdl, Quality, chooseFormat } = require("@distube/ytdl-core");
+const ffmpeg = require("ffmpeg");
 const PS = require("prompt-set");
 const fuzzy = require("fuzzy");
 const ProgressBar = require("progress");
-require("dotenv").config();
+require("dotenv").config({ quiet: true });
 
 PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
 PS.Configurer.inquirer.registerPrompt("file-tree", require("inquirer-file-tree-selection-prompt"));
+
+const ytdl = new Ytdl();
 
 async function metaDataPrompt(suggestData) {
 	const suggest = (suggestion, suggestText = "Suggested:") => suggestion ? ` [${suggestText} ${suggestion}]` : "";
@@ -33,7 +35,7 @@ async function metaDataPrompt(suggestData) {
 				optionName: "Edit File Title",
 				message: "What Would You Like to Title the File? (Press Tab to Choose a Suggestion Below or Keep Blank to Set File Name as Title)",
 				type: "autocomplete",
-				source: async(ans, text) => {
+				source: async (ans, text) => {
 					text = typeof text === "string" ? text : "";
 					const choices = [suggestData.title].concat(
 						suggestData.title.split(/[~@*=_|:"'(){}\[\]\\\/\-]+/g)
@@ -138,7 +140,7 @@ async function fetchSuggestDataFromYoutube() {
 			}
 		}).start();
 
-	const url = info.videoDetails.video_url;
+	const url = info.videoDetails.url;
 	console.log(`Processed Youtube URL: ${url}\nFill in additional details below`);
 
 	return [info, {
@@ -208,48 +210,55 @@ async function metaDataEdit() {
 }
 
 function ytDownload(info) {
-	let format = ytdl.chooseFormat(info.formats, {
-		quality: "highestaudio",
-		filter: "audioonly"
+	let format = chooseFormat(info.formats, {
+		quality: Quality.HighestAudio,
+		filter: {
+			hasVideo: false,
+			hasAudio: true,
+			audioCodec: "opus"
+		}
 	});
 	const ytDownloadPath = path.resolve(__dirname, `downloads/temp.${format.container}`);
-	let youtubeDownload = ytdl(info.videoDetails.video_url, { format: format });
 
 	return new Promise((resolve, reject) => {
+		console.log("Initializing Download")
+
+		const youtubeDownload = ytdl.download(info.videoDetails.url, {
+			format: format,
+			onProgress: ({ downloaded, total }) => {
+				const progressBar = new ProgressBar(" :percent [:bar] (:current/:total bytes)", {
+					total: Number(total)
+				});
+
+				progressBar.tick(downloaded);
+			},
+			onRetry: ({ attempt, reason }) => {
+				console.log(`Retry #${attempt}: ${reason}`);
+			}
+		});
+
 		youtubeDownload.on("error", err => {
 			console.warn("Something went wrong while downloading video");
 			reject(err);
 		});
 
-		let progressBar;
-		youtubeDownload.on("info", (info, format) => {
-			progressBar = new ProgressBar(" :percent [:bar] (:current/:total bytes)", {
-				total: Number(format.contentLength)
-			});
-		});
-
-		youtubeDownload.on("progress", (chunk, downloaded, totalSize) => {
-			progressBar.tick(chunk);
-		});
-
-		youtubeDownload.on("finish", () => {
-			console.log("Youtube Download Complete");
+		youtubeDownload.on("close", () => {
+			console.log("YouTube Download Complete");
 			resolve(ytDownloadPath);
 		});
 
-		// See https://github.com/fluent-ffmpeg/node-fluent-ffmpeg/issues/417 for removing the need to write to file first
 		youtubeDownload
 			.pipe(fs.createWriteStream(ytDownloadPath));
 	});
 }
 
 function downloadURL(imageURL) {
-	return new Promise(async(resolve, reject) => {
+	return new Promise(async (resolve, reject) => {
 		https.get(imageURL, res => {
 			const imagePath = path.resolve(__dirname, `downloads/thumbnail.${res.headers["content-type"].split("/")[1]}`);
 			const writeTo = fs.createWriteStream(imagePath);
 			res.on("end", () => {
-				console.log("Download End");
+				console.log("Image Download End");
 				resolve(imagePath);
 			});
 			res.on("error", err => {
@@ -263,16 +272,19 @@ function downloadURL(imageURL) {
 
 function convertToMp3(filePath, metaData) {
 	const saveTo = path.resolve(process.env.SAVE_DESTINATION || path.resolve(__dirname, "downloads"), metaData.fileName);
-	const ffmpegProcess = ffmpeg(filePath);
 
-	return new Promise((resolve, reject) => {
+	return new Promise(async (resolve, reject) => {
 		let progressBar = new ProgressBar(" :percent [:bar]", {
 			total: 100
 		});
 
+		const ffmpegProcess = await ffmpeg(filePath);
 		ffmpegProcess
-			.addOutputOptions('-i', path.resolve(__dirname, metaData.coverLocation))
-			.format("mp3")
+			.setAudioCodec("mp3")
+			.addInput(path.resolve(__dirname, metaData.coverLocation))
+			.addCommand('-map', '0:0')
+			.addCommand('-map', '1:0')
+			.addCommand('-id3v2_version', '3')
 			.on("error", err => {
 				console.log("Something went wrong while converting to MP3");
 				reject(err);
@@ -283,13 +295,12 @@ function convertToMp3(filePath, metaData) {
 			.on("end", () => {
 				console.log('========== Converted ==========');
 				resolve(saveTo);
-			})
-			.addOutputOptions('-map', '0:0', '-map', '1:0', '-id3v2_version', '3');
+			});
 
 		// Attaching additional/optional metadata
 		const checkAndSet = (prop, name) => {
 			if(!name) name = prop;
-			if(metaData[prop]) ffmpegProcess.addOutputOptions('-metadata', `${name}=${metaData[prop]}`);
+			if(metaData[prop]) ffmpegProcess.addCommand('-metadata', `${name}=${metaData[prop]}`);
 		};
 		checkAndSet("creator", "author");
 		checkAndSet("creator", "composer");
@@ -309,7 +320,7 @@ function convertToMp3(filePath, metaData) {
 		// checkAndSet("comment");
 		// checkAndSet("copyright");
 		// checkAndSet("lyrics");
-		ffmpegProcess.save(saveTo);
+		return ffmpegProcess.save(saveTo);
 	});
 }
 
