@@ -2,7 +2,9 @@
 Easily convert videos from YouTube into MP3s, complete with song titles, artist names, and cover photos embedded into the metadata using ID3v2 (Version 3)
 
 # How To Use
-Simply copy this project into a folder by downloading it as a zip file or using git and run `npm install`.<br>
-After the dependencies finish installing, run `npm run start` and follow the prompts!<br>
+Simply copy this project into a folder by downloading it as a zip file or using git and run `npm install`.  
+After the dependencies finish installing, run `npm run start` and follow the prompts!  
+
+If you would like to modify the metadata for an existing mp3 file, run `npm run convert`.
 
 ###### Note: YTDL (and this project by extension) is meant for non-copyrighted material so try this script out on NoCopyrightSounds or some content that you own or have permission to download from
