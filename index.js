@@ -1,21 +1,17 @@
-// Putting all the code in one file was intentional so it would be easier to copy and paste for testing
-// Please don't kill me for this ;-;
-// If you have to read the source code, I apologize lol
-
+require("dotenv").config({ quiet: true });
 const fs = require("fs");
 const path = require("path");
-const https = require("https");
-const { Ytdl, Quality, chooseFormat } = require("@distube/ytdl-core");
 const ffmpeg = require("ffmpeg");
 const PS = require("prompt-set");
 const fuzzy = require("fuzzy");
 const ProgressBar = require("progress");
-require("dotenv").config({ quiet: true });
+const ytdl = require("./src/utils/ytdl");
+const downloadUrl = require("./src/utils/downloadURL");
+const downloadMp3 = require("./src/utils/downloadMp3");
+const { DOWNLOAD_DIR } = require("./src/constants");
 
 PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
 PS.Configurer.inquirer.registerPrompt("file-tree", require("inquirer-file-tree-selection-prompt"));
-
-const ytdl = new Ytdl();
 
 async function metaDataPrompt(suggestData) {
 	const suggest = (suggestion, suggestText = "Suggested:") => suggestion ? ` [${suggestText} ${suggestion}]` : "";
@@ -25,7 +21,7 @@ async function metaDataPrompt(suggestData) {
 			{
 				name: "fileName",
 				optionName: "Edit Filename",
-				message: "What File Name Would You Like to Give the Audio File?" + suggest(suggestData.title),
+				message: `${suggest(suggestData.title)} What File Name Would You Like to Give the Audio File?`,
 				allowBlank: false,
 				required: true,
 				editable: true
@@ -63,7 +59,7 @@ async function metaDataPrompt(suggestData) {
 			{
 				name: "creator",
 				optionName: "Edit Creator Name",
-				message: "Who is the Creator? (Leave Blank to Skip)" + suggest(suggestData.creator),
+				message: `${suggest(suggestData.creator)} Who is the Creator? (Leave Blank to Skip)`,
 				value: "",
 				editable: true
 			},
@@ -94,7 +90,7 @@ async function metaDataPrompt(suggestData) {
 			{
 				name: "year",
 				optionName: "Edit Release Year",
-				message: "What Year was this Released? (Leave Blank to Skip)" + suggest(suggestData.date, "Uploaded on"),
+				message: `${suggest(suggestData.date, "Uploaded on")} What Year was this Released? (Leave Blank to Skip)`,
 				validate: val => /^[12][0-9]{3}$/.test(val),
 				value: "",
 				allowBlank: true,
@@ -111,12 +107,12 @@ async function metaDataPrompt(suggestData) {
 	console.log(`Title will be set as ${metaData.title}`);
 
 	console.log(`Downloading Image from [${metaData.coverLocation}]`);
-	if(!metaData.coverLocation.startsWith("https://")) {
+	if(!metaData.coverLocation?.startsWith("https://")) {
 		console.warn("URL must start with https!");
 		metaData.coverLocation = process.env.DEFAULT_IMAGE_PATH || path.resolve(__dirname, "resources", "default.png");
 		console.warn(`Failed to Download Image\nDefaulting to Image Stored at [${metaData.coverLocation}]`);
 	} else {
-		metaData.coverLocation = await downloadURL(metaData.coverLocation);
+		metaData.coverLocation = await downloadUrl(metaData.coverLocation);
 	}
 
 	return metaData;
@@ -128,20 +124,20 @@ async function fetchSuggestDataFromYoutube() {
 		.setFinishMode(3)
 		.addNew({
 			name: "url",
-			message: "Paste the Youtube Video URL Here",
+			message: "Paste the YouTube Video URL Here",
 			required: true,
 			validate: async val => {
 				try {
 					info = await ytdl.getInfo(val);
 					return true;
 				} catch(e) {
-					return "Invalid Youtube Video URL";
+					return "Invalid YouTube Video URL";
 				}
 			}
 		}).start();
 
 	const url = info.videoDetails.url;
-	console.log(`Processed Youtube URL: ${url}\nFill in additional details below`);
+	console.log(`Processed YouTube URL: ${url}\nFill in additional details below`);
 
 	return [info, {
 		title: info.videoDetails.title,
@@ -156,13 +152,14 @@ async function fetchSuggestDataFromYoutube() {
 
 async function start() {
 	const [info, suggestData] = await fetchSuggestDataFromYoutube();
-	const metaData = await metaDataPrompt(suggestData);
 
 	console.log("========== Download Started ==========");
-	let downloadedPath = await ytDownload(info);
+	let downloadedPath = await downloadMp3(info);
 
-	console.log("========== Converting to MP3 =========");
-	downloadedPath = await convertToMp3(downloadedPath, metaData);
+	const metaData = await metaDataPrompt(suggestData);
+	console.log("========== Adding Metadata to MP3 =========");
+	downloadedPath = await annotateMp3(downloadedPath, metaData);
+
 	console.log(`Final Result Saved To: ${downloadedPath}`);
 }
 
@@ -204,86 +201,25 @@ async function metaDataEdit() {
 	};
 	const metaData = await metaDataPrompt(suggestionData);
 
-	console.log("========== Converting to MP3 =========");
-	filePath = await convertToMp3(filePath, metaData);
+	console.log("========== Adding Metadata to MP3 =========");
+	filePath = await annotateMp3(filePath, metaData);
 	console.log(`Final Result Saved To: ${filePath}`);
 }
 
-function ytDownload(info) {
-	let format = chooseFormat(info.formats, {
-		quality: Quality.HighestAudio,
-		filter: {
-			hasVideo: false,
-			hasAudio: true,
-			audioCodec: "opus"
-		}
-	});
-	const ytDownloadPath = path.resolve(__dirname, `downloads/temp.${format.container}`);
-
-	return new Promise((resolve, reject) => {
-		console.log("Initializing Download")
-
-		const youtubeDownload = ytdl.download(info.videoDetails.url, {
-			format: format,
-			onProgress: ({ downloaded, total }) => {
-				const progressBar = new ProgressBar(" :percent [:bar] (:current/:total bytes)", {
-					total: Number(total)
-				});
-
-				progressBar.tick(downloaded);
-			},
-			onRetry: ({ attempt, reason }) => {
-				console.log(`Retry #${attempt}: ${reason}`);
-			}
-		});
-
-		youtubeDownload.on("error", err => {
-			console.warn("Something went wrong while downloading video");
-			reject(err);
-		});
-
-		youtubeDownload.on("close", () => {
-			console.log("YouTube Download Complete");
-			resolve(ytDownloadPath);
-		});
-
-		youtubeDownload
-			.pipe(fs.createWriteStream(ytDownloadPath));
-	});
-}
-
-function downloadURL(imageURL) {
-	return new Promise(async (resolve, reject) => {
-		https.get(imageURL, res => {
-			const imagePath = path.resolve(__dirname, `downloads/thumbnail.${res.headers["content-type"].split("/")[1]}`);
-			const writeTo = fs.createWriteStream(imagePath);
-			res.on("end", () => {
-				console.log("Image Download End");
-				resolve(imagePath);
-			});
-			res.on("error", err => {
-				console.warn("Error encountered while downloading image");
-				reject(err);
-			});
-			res.pipe(writeTo);
-		})
-	});
-}
-
-function convertToMp3(filePath, metaData) {
-	const saveTo = path.resolve(process.env.SAVE_DESTINATION || path.resolve(__dirname, "downloads"), metaData.fileName);
+function annotateMp3(filePath, metaData) {
+	const saveTo = path.resolve(DOWNLOAD_DIR, metaData.fileName);
 
 	return new Promise(async (resolve, reject) => {
-		let progressBar = new ProgressBar(" :percent [:bar]", {
-			total: 100
-		});
+		let progressBar = new ProgressBar(" :percent [:bar]", { total: 100 });
 
 		const ffmpegProcess = await ffmpeg(filePath);
 		ffmpegProcess
 			.setAudioCodec("mp3")
-			.addInput(path.resolve(__dirname, metaData.coverLocation))
+			.addInput(path.resolve(DOWNLOAD_DIR, metaData.coverLocation))
+			.addCommand('-map_metadata', '0')
 			.addCommand('-map', '0:0')
 			.addCommand('-map', '1:0')
+			.addCommand('-c', 'copy')
 			.addCommand('-id3v2_version', '3')
 			.on("error", err => {
 				console.log("Something went wrong while converting to MP3");
