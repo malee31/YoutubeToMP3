@@ -19,6 +19,9 @@
 		"progress": "^2.0.3",
 		"prompt-set": "^4.0.1"
 	},
+	"engines": {
+		"node": ">=26.11.0"
+	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/malee31/YoutubeToRichMP3.git"
