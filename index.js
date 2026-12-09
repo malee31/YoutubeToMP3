@@ -1,14 +1,13 @@
 require("dotenv").config({ quiet: true });
 const fs = require("fs");
 const path = require("path");
-const ffmpeg = require("ffmpeg");
 const PS = require("prompt-set");
 const fuzzy = require("fuzzy");
-const ProgressBar = require("progress");
 const ytdl = require("./src/utils/ytdl");
+const urlPrompt = require("./src/urlPrompt");
 const downloadUrl = require("./src/utils/downloadURL");
 const downloadMp3 = require("./src/utils/downloadMp3");
-const { DOWNLOAD_DIR } = require("./src/constants");
+const annotateMp3 = require("./src/utils/annotateMp3");
 
 PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
 PS.Configurer.inquirer.registerPrompt("file-tree", require("inquirer-file-tree-selection-prompt"));
@@ -118,47 +117,19 @@ async function metaDataPrompt(suggestData) {
 	return metaData;
 }
 
-async function fetchSuggestDataFromYoutube() {
-	let info;
-	await PS.PromptSet()
-		.setFinishMode(3)
-		.addNew({
-			name: "url",
-			message: "Paste the YouTube Video URL Here",
-			required: true,
-			validate: async val => {
-				try {
-					info = await ytdl.getInfo(val);
-					return true;
-				} catch(e) {
-					return "Invalid YouTube Video URL";
-				}
-			}
-		}).start();
-
-	const url = info.videoDetails.url;
-	console.log(`Processed YouTube URL: ${url}\nFill in additional details below`);
-
-	return [info, {
-		title: info.videoDetails.title,
-		cover: info.videoDetails.thumbnails.reduce(
-			// Get the largest/highest quality thumbnail
-			(previous, next) => previous.width < next.width ? next : previous
-		).url,
-		creator: info.videoDetails.ownerChannelName,
-		date: info.videoDetails.uploadDate
-	}];
-}
-
 async function start() {
-	const [info, suggestData] = await fetchSuggestDataFromYoutube();
+	const downloadCandidates = await urlPrompt();
 
 	console.log("========== Download Started ==========");
-	let downloadedPath = await downloadMp3(info);
+	for(const videoInfo of downloadCandidates) {
+		// TODO: Check if the download has already been done already by checking the file system
+		await downloadMp3(await ytdl.getInfo(videoInfo.id));
+	}
 
-	const metaData = await metaDataPrompt(suggestData);
+	console.log("========== Asking for MP3 Metadata =========");
+	const metaData = await metaDataPrompt({});
 	console.log("========== Adding Metadata to MP3 =========");
-	downloadedPath = await annotateMp3(downloadedPath, metaData);
+	const downloadedPath = await annotateMp3(downloadedPath, metaData);
 
 	console.log(`Final Result Saved To: ${downloadedPath}`);
 }
@@ -204,60 +175,6 @@ async function metaDataEdit() {
 	console.log("========== Adding Metadata to MP3 =========");
 	filePath = await annotateMp3(filePath, metaData);
 	console.log(`Final Result Saved To: ${filePath}`);
-}
-
-function annotateMp3(filePath, metaData) {
-	const saveTo = path.resolve(DOWNLOAD_DIR, metaData.fileName);
-
-	return new Promise(async (resolve, reject) => {
-		let progressBar = new ProgressBar(" :percent [:bar]", { total: 100 });
-
-		const ffmpegProcess = await ffmpeg(filePath);
-		ffmpegProcess
-			.setAudioCodec("mp3")
-			.addInput(path.resolve(DOWNLOAD_DIR, metaData.coverLocation))
-			.addCommand('-map_metadata', '0')
-			.addCommand('-map', '0:0')
-			.addCommand('-map', '1:0')
-			.addCommand('-c', 'copy')
-			.addCommand('-id3v2_version', '3')
-			.on("error", err => {
-				console.log("Something went wrong while converting to MP3");
-				reject(err);
-			})
-			.on("progress", progressData => {
-				progressBar.update(Math.ceil(progressData.percent) / 100);
-			})
-			.on("end", () => {
-				console.log('========== Converted ==========');
-				resolve(saveTo);
-			});
-
-		// Attaching additional/optional metadata
-		const checkAndSet = (prop, name) => {
-			if(!name) name = prop;
-			if(metaData[prop]) ffmpegProcess.addCommand('-metadata', `${name}=${metaData[prop]}`);
-		};
-		checkAndSet("creator", "author");
-		checkAndSet("creator", "composer");
-		checkAndSet("creator", "artist");
-		checkAndSet("creator", "album_artist");
-		checkAndSet("title");
-		checkAndSet("album");
-		checkAndSet("track");
-		checkAndSet("genre");
-		checkAndSet("year");
-		// checkAndSet("grouping");
-		// checkAndSet("description");
-		// checkAndSet("synopsis");
-		// checkAndSet("network");
-		// checkAndSet("show");
-		// checkAndSet("episode_id");
-		// checkAndSet("comment");
-		// checkAndSet("copyright");
-		// checkAndSet("lyrics");
-		return ffmpegProcess.save(saveTo);
-	});
 }
 
 (Boolean(process.argv[2]) ? metaDataEdit : start)().then(() => {

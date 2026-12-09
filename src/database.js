@@ -12,10 +12,9 @@ database.exec(`
 		channel_id   text     NOT NULL,
 		channel_name text     NOT NULL,
 		title        text     NOT NULL,
-		thumbnail    text     NOT NULL,
+		thumbnail    text,
 		-- Video IDs as a JSON array. They should be used to query the video data from the 'videos' table
 		video_ids    text     NOT NULL,
-		uploaded_at  DATETIME NOT NULL,
 		cached_at    DATETIME NOT NULL
 	)
 `);
@@ -27,8 +26,8 @@ database.exec(`
 		channel_id   text     NOT NULL,
 		channel_name text     NOT NULL,
 		title        text     NOT NULL,
-		thumbnail    text     NOT NULL,
-		uploaded_at  DATETIME NOT NULL,
+		thumbnail    text,
+		uploaded_at  DATETIME,
 		cached_at    DATETIME NOT NULL
 	)
 `);

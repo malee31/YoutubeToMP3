@@ -4,12 +4,9 @@ const ffmpeg = require("ffmpeg");
 const ProgressBar = require("progress");
 const { chooseFormat, Quality } = require("@distube/ytdl-core");
 const ytdl = require("./ytdl");
-const { DOWNLOAD_DIR } = require("../constants");
+const { SOURCES_DIR } = require("../constants");
 
-function convertToMp3(inputFile) {
-	const outputFileName = "converted.mp3";
-	const saveTo = path.resolve(DOWNLOAD_DIR, outputFileName);
-
+function convertToMp3(inputFile, outputPath) {
 	const progressBar = new ProgressBar(" :percent [:bar]", { total: 100 });
 	return new Promise(async (resolve, reject) => {
 		const ffmpegProcess = await ffmpeg(inputFile);
@@ -29,7 +26,7 @@ function convertToMp3(inputFile) {
 				resolve(saveTo);
 			});
 
-		return ffmpegProcess.save(saveTo);
+		return ffmpegProcess.save(outputPath);
 	});
 }
 
@@ -43,7 +40,7 @@ module.exports = async function downloadMp3(info) {
 			audioCodec: "opus"
 		}
 	});
-	const ytDownloadPath = path.resolve(DOWNLOAD_DIR, `temp.${format.container}`);
+	const ytDownloadPath = path.resolve(SOURCES_DIR, `original-${info.id}.${format.container}`);
 
 	await new Promise((resolve, reject) => {
 		console.log("Initializing Download");
@@ -75,5 +72,5 @@ module.exports = async function downloadMp3(info) {
 		youtubeDownload.pipe(fs.createWriteStream(ytDownloadPath));
 	});
 
-	return convertToMp3(ytDownloadPath)
+	return convertToMp3(ytDownloadPath, path.resolve(SOURCES_DIR, `${info.id}.mp3`));
 }

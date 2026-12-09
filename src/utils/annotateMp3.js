@@ -1,0 +1,58 @@
+const path = require("path");
+const { RESULTS_DIR } = require("../constants");
+const ProgressBar = require("progress");
+const ffmpeg = require("ffmpeg");
+
+module.exports = function annotateMp3(filePath, metaData) {
+	const saveTo = path.resolve(RESULTS_DIR, metaData.fileName);
+
+	return new Promise(async (resolve, reject) => {
+		let progressBar = new ProgressBar(" :percent [:bar]", { total: 100 });
+
+		const ffmpegProcess = await ffmpeg(filePath);
+		ffmpegProcess
+			.setAudioCodec("mp3")
+			.addInput(path.resolve(RESULTS_DIR, metaData.coverLocation))
+			.addCommand('-map_metadata', '0')
+			.addCommand('-map', '0:0')
+			.addCommand('-map', '1:0')
+			.addCommand('-c', 'copy')
+			.addCommand('-id3v2_version', '3')
+			.on("error", err => {
+				console.log("Something went wrong while converting to MP3");
+				reject(err);
+			})
+			.on("progress", progressData => {
+				progressBar.update(Math.ceil(progressData.percent) / 100);
+			})
+			.on("end", () => {
+				console.log('========== Converted ==========');
+				resolve(saveTo);
+			});
+
+		// Attaching additional/optional metadata
+		const checkAndSet = (prop, name) => {
+			if(!name) name = prop;
+			if(metaData[prop]) ffmpegProcess.addCommand('-metadata', `${name}=${metaData[prop]}`);
+		};
+		checkAndSet("creator", "author");
+		checkAndSet("creator", "composer");
+		checkAndSet("creator", "artist");
+		checkAndSet("creator", "album_artist");
+		checkAndSet("title");
+		checkAndSet("album");
+		checkAndSet("track");
+		checkAndSet("genre");
+		checkAndSet("year");
+		// checkAndSet("grouping");
+		// checkAndSet("description");
+		// checkAndSet("synopsis");
+		// checkAndSet("network");
+		// checkAndSet("show");
+		// checkAndSet("episode_id");
+		// checkAndSet("comment");
+		// checkAndSet("copyright");
+		// checkAndSet("lyrics");
+		return ffmpegProcess.save(saveTo);
+	});
+}
