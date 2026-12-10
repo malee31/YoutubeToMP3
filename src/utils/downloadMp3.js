@@ -23,7 +23,7 @@ function convertToMp3(inputFile, outputPath) {
 			})
 			.on("end", () => {
 				console.log('========== Converted ==========');
-				resolve(saveTo);
+				resolve(outputPath);
 			});
 
 		return ffmpegProcess.save(outputPath);
@@ -40,7 +40,7 @@ module.exports = async function downloadMp3(info) {
 			audioCodec: "opus"
 		}
 	});
-	const ytDownloadPath = path.resolve(SOURCES_DIR, `original-${info.id}.${format.container}`);
+	const ytDownloadPath = path.resolve(SOURCES_DIR, `original-${info.videoDetails.id}.${format.container}`);
 
 	await new Promise((resolve, reject) => {
 		console.log("Initializing Download");
@@ -72,5 +72,5 @@ module.exports = async function downloadMp3(info) {
 		youtubeDownload.pipe(fs.createWriteStream(ytDownloadPath));
 	});
 
-	return convertToMp3(ytDownloadPath, path.resolve(SOURCES_DIR, `${info.id}.mp3`));
+	return convertToMp3(ytDownloadPath, path.resolve(SOURCES_DIR, `${info.videoDetails.id}.mp3`));
 }

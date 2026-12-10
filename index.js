@@ -1,5 +1,5 @@
 require("dotenv").config({ quiet: true });
-const fs = require("fs");
+const fs = require("fs/promises");
 const path = require("path");
 const PS = require("prompt-set");
 const fuzzy = require("fuzzy");
@@ -8,6 +8,8 @@ const urlPrompt = require("./src/urlPrompt");
 const downloadUrl = require("./src/utils/downloadURL");
 const downloadMp3 = require("./src/utils/downloadMp3");
 const annotateMp3 = require("./src/utils/annotateMp3");
+const selectBestThumbnail = require("./src/utils/selectBestThumbnail");
+const { SOURCES_DIR, THUMBNAILS_DIR } = require("./src/constants");
 
 PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
 PS.Configurer.inquirer.registerPrompt("file-tree", require("inquirer-file-tree-selection-prompt"));
@@ -118,14 +120,33 @@ async function metaDataPrompt(suggestData) {
 }
 
 async function start() {
-	const downloadCandidates = await urlPrompt();
-
+	const downloadList = await urlPrompt();
+	console.log(`========== Downloading ${downloadList.videos.length} Videos ==========`);
 	console.log("========== Download Started ==========");
-	for(const videoInfo of downloadCandidates) {
-		// TODO: Check if the download has already been done already by checking the file system
-		await downloadMp3(await ytdl.getInfo(videoInfo.id));
+	for(const videoInfo of downloadList.videos) {
+		// Download only if the source does not already exist
+		try {
+			await fs.access(path.resolve(SOURCES_DIR, `${videoInfo.id}.mp3`));
+			console.log(`Video ${videoInfo.title} is already downloaded! Reusing the file`);
+		} catch (err) {
+			// TODO: Insert the fresh download into the metadata table immediately
+			await downloadMp3(await ytdl.getInfo(videoInfo.id));
+
+		}
+
+		// TODO: Download the default thumbnail immediately if it does not exist
+		try {
+			await fs.access(path.resolve(THUMBNAILS_DIR, `${videoInfo.id}.jpg`));
+			console.log(`Thumbnail for ${videoInfo.title} is already downloaded! Reusing the file`);
+		} catch (err) {
+			// TODO: Update the fresh download into the metadata table immediately
+			await downloadUrl(`https://i.ytimg.com/vi/${videoInfo.id}/maxresdefault.jpg`, path.resolve(THUMBNAILS_DIR, `${videoInfo.id}.jpg`));
+			// await downloadUrl(selectBestThumbnail(videoInfo.thumbnails), path.resolve(THUMBNAILS_DIR, `${videoInfo.id}.jpg`));
+		}
 	}
 
+	// TODO: Ask for bulk updates if there are multiple downloads then get more specific
+	//       Allow returning to the bulk updates menu
 	console.log("========== Asking for MP3 Metadata =========");
 	const metaData = await metaDataPrompt({});
 	console.log("========== Adding Metadata to MP3 =========");
@@ -134,53 +155,12 @@ async function start() {
 	console.log(`Final Result Saved To: ${downloadedPath}`);
 }
 
-async function metaDataEdit() {
-	let { filePath } = await PS.PromptSet()
-		.setFinishMode(3)
-		.addNew({
-			name: "filePath",
-			optionName: "File Path",
-			message: "Paste the Path of the MP3 to Edit Here. Relative to placeholder or absolute paths are allowed",
-			allowBlank: false,
-			required: true,
-			transformer: val => path.resolve(__dirname, val),
-			filter: val => path.resolve(__dirname, val),
-			validate: async val => {
-				return fs.promises.stat(val)
-					.then(stat => {
-						console.log(`Path is valid: ${stat.path}`);
-						if(!stat.isFile()) {
-							return "Not a file!";
-						}
-						return true;
-					}).catch(err => {
-						if(err.code === 'ENOENT') {
-							return `File does not exist at ${val}`;
-						} else {
-							return `Unable to open file: ${err.code}`;
-						}
-					});
-			}
-		}).start();
-
-	console.warn("Note: If you are editing an MP3 file, you cannot give it the same file name if it will be saved to the same folder again or the data will be lost.");
-	console.warn(`Editing file at ${filePath}`);
-	const suggestionData = {
-		title: path.basename(filePath).replace(".mp3", ""),
-		creator: "",
-		cover: path.resolve(__dirname, "resources", "default.png")
-	};
-	const metaData = await metaDataPrompt(suggestionData);
-
-	console.log("========== Adding Metadata to MP3 =========");
-	filePath = await annotateMp3(filePath, metaData);
-	console.log(`Final Result Saved To: ${filePath}`);
-}
-
-(Boolean(process.argv[2]) ? metaDataEdit : start)().then(() => {
-	console.log("========== Success! ==========");
-}).catch(err => {
-	console.warn("⚠⚠⚠ Something went wrong ⚠⚠⚠\n⚠⚠⚠ Shutting down ⚠⚠⚠");
-	console.error(err);
-	process.exit(1);
-});
+start()
+	.then(() => {
+		console.log("========== Success! ==========");
+	})
+	.catch(err => {
+		console.warn("⚠⚠⚠ Something went wrong ⚠⚠⚠\n⚠⚠⚠ Shutting down ⚠⚠⚠");
+		console.error(err);
+		process.exit(1);
+	});

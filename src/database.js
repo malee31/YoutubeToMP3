@@ -9,17 +9,21 @@ const tagStore = database.createTagStore();
 database.exec(`
 	CREATE TABLE IF NOT EXISTS playlists (
 		id           text PRIMARY KEY,
-		channel_id   text     NOT NULL,
-		channel_name text     NOT NULL,
+		channel_id   text,
+		channel_name text,
 		title        text     NOT NULL,
 		thumbnail    text,
 		-- Video IDs as a JSON array. They should be used to query the video data from the 'videos' table
 		video_ids    text     NOT NULL,
+		-- The raw JSON payload for reference
+		-- The code will try not to depend on this except during development or for safe optional suggestions
+		raw          text     NOT NULL,
 		cached_at    DATETIME NOT NULL
 	)
 `);
 
 // A table for caching video details
+// The upload date is the only part that may be null when this was cached from a playlist
 database.exec(`
 	CREATE TABLE IF NOT EXISTS videos (
 		id           text PRIMARY KEY,
@@ -40,6 +44,24 @@ database.exec(`
 		id         integer PRIMARY KEY,
 		channel_id text UNIQUE NOT NULL,
 		name       text
+	)
+`);
+
+// A table for remembering MP3 metadata so it can be reapplied to a file on a whim
+// The id and the mp3 file name are both used in that order to try and locate existing metadata
+database.exec(`
+	CREATE TABLE IF NOT EXISTS mp3_metadata (
+		id             string PRIMARY KEY,
+		-- File name within the sources directory
+		file_name      text,
+		-- File name within the thumbnails directory
+		thumbnail_name text,
+		name           text,
+		artist         text,
+		album          text,
+		track_number   integer,
+		genre          integer,
+		year           integer
 	)
 `);
 

@@ -9,12 +9,13 @@ const getPlaylist = require("./cache/getPlaylist");
 // The database will be populated with playlist and video information in this step
 // Currently limited to the first 100 videos in a playlist
 module.exports = async function urlPrompt() {
-	const downloadCandidates = {
-		// Metadata is only populated if downloading from a dedicated playlist
+	const response = {
+		// Playlist is only populated with metadata if treating a playlist as an album
 		// It will be used to provide additional helpful suggestions when downloading each video
-		metadata: null,
+		album: null,
 		videos: []
 	};
+	const downloadOptions = [];
 
 	while(true) {
 		const { url } = await PS.PromptSet()
@@ -39,69 +40,80 @@ module.exports = async function urlPrompt() {
 
 		// Allows selecting a mode if the shared video contains the playlist in the URL
 		if(playlistId && videoId) {
-			const { chosenMode } = await PS.PromptSet()
-				.setFinishMode(3)
-				.addNew({
-					name: "chosenMode",
-					message: "Looks like this video is in a playlist. Would you like to download only this video or multiple videos from the playlist instead?",
-					type: "list",
-					choices: [
-						{ name: "Multiple videos", value: "list" },
-						{ name: "Only this video", value: "video" },
-					],
-					required: true,
-				}).start();
-
-			mode = chosenMode;
+			mode = (
+				await PS.PromptSet()
+					.setFinishMode(3)
+					.addNew({
+						name: "chosenMode",
+						message: "This video is in a playlist! Would you like to treat the playlist as the album?",
+						type: "list",
+						choices: [
+							{ name: "Yes, treat this playlist as an album", value: "album" },
+							{ name: "No, but let me download multiple videos", value: "list" },
+							{ name: "No, only download this video", value: "video" },
+						],
+						required: true,
+					}).start()
+			)["chosenMode"];
 		}
-
-		if(playlistId && !videoId) mode = "list";
 
 		// Validates the playlist or video ids
 		try {
-			if(mode === "list") {
-				const playlistInfo = await getPlaylist(playlistId);
-				if(!playlistInfo) continue;
-
-				// All videos in the playlist are now possible candidates
-				downloadCandidates.videos.push(...playlistInfo.videos);
-				// Preserves the playlist info as metadata
-				// Excludes the video data since that is now redundant
-				downloadCandidates.metadata = { ...playlistInfo };
-				delete downloadCandidates.metadata.videos;
-
-				if(videoId) {
-					// TODO: Preselect the original video in the playlist
-				}
-
-				break;
-			}
-
+			// Singular videos are a simple process, so it's handled first
 			if(mode === "video") {
 				const videoInfo = await ytdl.getInfo(url);
-				downloadCandidates.videos.push(videoInfo);
+				if(!videoInfo) continue;
+
+				downloadOptions.push({
+					name: videoInfo.videoDetails.title,
+					value: videoInfo.videoDetails,
+					checked: true
+				});
 				break;
 			}
+
+			const playlist = await getPlaylist(playlistId);
+			const playlistInfo = JSON.parse(playlist.raw);
+			console.log(playlistInfo);
+			if(!playlistInfo) continue;
+
+			// All videos in the playlist are now possible download options
+			downloadOptions.push(
+				...playlistInfo.videos.map(videoInfo => ({
+					name: videoInfo.title,
+					value: videoInfo,
+					// Only the initial video is preselected
+					checked: videoId && videoInfo.id === videoId
+				}))
+			);
+
+			if(mode === "album") {
+				// Preserves the playlist info as metadata
+				// Excludes the video data since that is now redundant
+				response.album = { ...playlistInfo };
+				delete response.album.videos;
+			}
+			break;
+
 		} catch(err) {
 			console.log(`Invalid URL: ${err}`);
 			console.log(err.stack);
 		}
 	}
 
-	if(downloadCandidates.videos.length <= 1) {
-		return downloadCandidates;
+	if(downloadOptions.length === 1) {
+		response.videos = [downloadOptions[0].value];
+		return response;
 	}
 
 	// Select videos to download
-	// TODO: Pre-select the initial video id from the URL if the playlist was selected from a video link
-	return await checkbox({
+	response.videos = await checkbox({
 		message: "Which videos would you like to download?",
-		choices: downloadCandidates.videos.map(videoInfo => ({
-			name: videoInfo.title,
-			value: videoInfo
-		})),
+		choices: downloadOptions,
 		pageSize: 10,
 		loop: false,
 		required: true
 	});
+
+	return response;
 }

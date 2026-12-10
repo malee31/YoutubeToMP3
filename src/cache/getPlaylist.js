@@ -18,15 +18,16 @@ async function getPlaylistMetadata(playlistId, allowFetch = true) {
 	database
 		.prepare(`
 			INSERT INTO
-				playlists (id, channel_id, channel_name, title, thumbnail, video_ids, cached_at)
+				playlists (id, channel_id, channel_name, title, thumbnail, video_ids, raw, cached_at)
 			VALUES
-				(:id, :channel_id, :channel_name, :title, :thumbnail, :video_ids, CURRENT_TIMESTAMP)
+				(:id, :channel_id, :channel_name, :title, :thumbnail, :video_ids, :raw, CURRENT_TIMESTAMP)
 			ON CONFLICT (id) DO UPDATE SET
 				channel_id   = :channel_id,
 				channel_name = :channel_name,
 				title        = :title,
 				thumbnail    = :thumbnail,
-				video_ids  = :video_ids,
+				video_ids    = :video_ids,
+				raw          = :raw,
 				cached_at    = CURRENT_TIMESTAMP
 	`)
 		.run({
@@ -36,6 +37,7 @@ async function getPlaylistMetadata(playlistId, allowFetch = true) {
 			":title": playlistInfo.title,
 			":thumbnail": selectBestThumbnail(playlistInfo.thumbnails),
 			":video_ids": JSON.stringify(playlistInfo.videos.map(videoInfo => videoInfo.id)),
+			":raw": JSON.stringify(playlistInfo),
 		});
 
 	const upsertVideoInfo = database.prepare(`
