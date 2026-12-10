@@ -38,6 +38,23 @@ module.exports = async function urlPrompt() {
 
 		let mode = "video";
 
+		if(playlistId && !videoId) {
+			mode = (
+				await PS.PromptSet()
+					.setFinishMode(3)
+					.addNew({
+						name: "chosenMode",
+						message: "Would you like to treat the playlist as the album?",
+						type: "list",
+						choices: [
+							{ name: "Yes, treat this playlist as an album", value: "album" },
+							{ name: "No, but let me download multiple videos", value: "list" },
+						],
+						required: true,
+					}).start()
+			)["chosenMode"];
+		}
+
 		// Allows selecting a mode if the shared video contains the playlist in the URL
 		if(playlistId && videoId) {
 			mode = (
