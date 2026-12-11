@@ -4,39 +4,33 @@ const path = require("path");
 const PS = require("prompt-set");
 const fuzzy = require("fuzzy");
 const ytdl = require("./src/utils/ytdl");
+const { database } = require("./src/database");
 const urlPrompt = require("./src/urlPrompt");
 const downloadUrl = require("./src/utils/downloadURL");
 const downloadMp3 = require("./src/utils/downloadMp3");
 const annotateMp3 = require("./src/utils/annotateMp3");
-const selectBestThumbnail = require("./src/utils/selectBestThumbnail");
-const { SOURCES_DIR, THUMBNAILS_DIR } = require("./src/constants");
-const { database } = require("./src/database");
+const { SOURCES_DIR, THUMBNAILS_DIR, DOWNLOAD_DIR } = require("./src/constants");
 
 PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
 PS.Configurer.inquirer.registerPrompt("file-tree", require("inquirer-file-tree-selection-prompt"));
 
+const DEFAULT_IMAGE_PATH = process.env.DEFAULT_IMAGE_PATH || path.resolve(DOWNLOAD_DIR, "../resources/default.png");
+
 async function metaDataPrompt(suggestData) {
 	const suggest = (suggestion, suggestText = "Suggested:") => suggestion ? ` [${suggestText} ${suggestion}]` : "";
 
+	console.log(suggestData);
 	const Set = PS.PromptSet()
 		.addNew([
 			{
-				name: "fileName",
-				optionName: "Edit Filename",
-				message: `${suggest(suggestData.title)} What File Name Would You Like to Give the Audio File?`,
-				allowBlank: false,
-				required: true,
-				editable: true
-			},
-			{
-				name: "title",
-				optionName: "Edit File Title",
-				message: "What Would You Like to Title the File? (Press Tab to Choose a Suggestion Below or Keep Blank to Set File Name as Title)",
+				name: "name",
+				optionName: `Edit MP3 name: ${suggestData.name || "N/A"}`,
+				message: `What would you like to name the file? (Press Tab to choose a suggestion below or keep blank to use '${suggestData.name || ""}')`,
 				type: "autocomplete",
 				source: async (ans, text) => {
 					text = typeof text === "string" ? text : "";
-					const choices = [suggestData.title].concat(
-						suggestData.title.split(/[~@*=_|:"'(){}\[\]\\\/\-]+/g)
+					const choices = [suggestData.name || ""].concat(
+						(suggestData.name || "").split(/[~@*=_|:"'(){}\[\]\\\/\-]+/g)
 							.map(str => str.trim())
 							.filter(str => str.length > 0)
 							.filter((str, index, arr) => index === arr.indexOf(str))
@@ -46,36 +40,39 @@ async function metaDataPrompt(suggestData) {
 				},
 				suggestOnly: true,
 				emptyText: "No Suggestions",
-				value: suggestData.title,
-				default: suggestData.title,
+				value: suggestData.name || "",
+				default: suggestData.name || "",
 				editable: true
 			},
 			{
 				name: "coverLocation",
-				optionName: "Edit Cover Image",
-				message: "What Would You Like as the Cover Image? (Leave Blank for Video Thumbnail or Provide an Image URL)",
-				default: suggestData.cover,
-				value: suggestData.cover,
+				optionName: `Edit Cover Image: ${suggestData.thumbnail_name}`,
+				message: "Provide an image URL or existing thumbnail file name to use as a cover photo (Default: Downloaded video thumbnail)",
+				default: suggestData.thumbnail_name,
+				value: suggestData.thumbnail_name,
 				editable: true
 			},
 			{
 				name: "creator",
-				optionName: "Edit Creator Name",
-				message: `${suggest(suggestData.creator)} Who is the Creator? (Leave Blank to Skip)`,
+				optionName: `Edit Creator Name: ${suggestData.artist || ""}`,
+				message: `${suggest(suggestData.artist || "")} Who is the Creator? (Leave Blank to Skip)`,
+				default: suggestData.artist || "",
 				value: "",
 				editable: true
 			},
 			{
 				name: "album",
-				optionName: "Edit Album Name",
+				optionName: `Edit Album Name: ${suggestData.album || "N/A"}`,
 				message: "What is the Album Name? (Leave Blank to Skip)",
+				default: suggestData.album || "",
 				value: "",
 				editable: true
 			},
 			{
 				name: "track",
-				optionName: "Edit Track Number",
+				optionName: `Edit Track Number: ${suggestData.track_number || "N/A"}`,
 				message: "What is the Track Number? (Leave Blank to Skip)",
+				default: suggestData.track_number ? suggestData.track_number.toString() : "",
 				value: "",
 				prerequisites: ["album"],
 				allowBlank: true,
@@ -83,17 +80,19 @@ async function metaDataPrompt(suggestData) {
 			},
 			{
 				name: "genre",
-				optionName: "Edit Genre",
+				optionName: `Edit Genre: ${suggestData.genre || "N/A"}`,
 				message: "What is the Genre? (Leave Blank to Skip)",
+				default: suggestData.genre || "",
 				value: "",
 				allowBlank: true,
 				editable: true
 			},
 			{
 				name: "year",
-				optionName: "Edit Release Year",
-				message: `${suggest(suggestData.date, "Uploaded on")} What Year was this Released? (Leave Blank to Skip)`,
+				optionName: `Edit Release Year: ${suggestData.year || "N/A"}`,
+				message: `${suggest(suggestData.year, "Uploaded on")} What Year was this Released? (Leave Blank to Skip)`,
 				validate: val => /^[12][0-9]{3}$/.test(val),
+				default: suggestData.year ? suggestData.year.toString() : "",
 				value: "",
 				allowBlank: true,
 				editable: true
@@ -103,19 +102,46 @@ async function metaDataPrompt(suggestData) {
 
 	const metaData = await Set.start();
 
-	if(!metaData.fileName.endsWith(".mp3")) metaData.fileName += ".mp3";
-	console.log(`Audio will be saved in ${metaData.fileName}`);
-	if(!metaData.title) metaData.title = metaData.fileName.slice(0, metaData.fileName.length - 4);
-	console.log(`Title will be set as ${metaData.title}`);
-
-	console.log(`Downloading Image from [${metaData.coverLocation}]`);
 	if(!metaData.coverLocation?.startsWith("https://")) {
-		console.warn("URL must start with https!");
-		metaData.coverLocation = process.env.DEFAULT_IMAGE_PATH || path.resolve(__dirname, "resources", "default.png");
-		console.warn(`Failed to Download Image\nDefaulting to Image Stored at [${metaData.coverLocation}]`);
+		const thumbnailPath = path.resolve(THUMBNAILS_DIR, metaData.coverLocation);
+
+		console.warn(`URLs must start with https, so using ${thumbnailPath} instead`);
+		try {
+			await fs.access(thumbnailPath);
+			metaData.coverLocation = thumbnailPath;
+		} catch (err) {
+			metaData.coverLocation = DEFAULT_IMAGE_PATH;
+			console.warn(`Unable to download an image.\nDefaulting to image stored at [${DEFAULT_IMAGE_PATH}]`);
+		}
 	} else {
-		metaData.coverLocation = await downloadUrl(metaData.coverLocation);
+		console.log(`Downloading Image from [${metaData.coverLocation}]`);
+		metaData.coverLocation = await downloadUrl(metaData.coverLocation, path.resolve(THUMBNAILS_DIR, suggestData.thumbnail_name));
 	}
+
+	database
+		.prepare(`
+			UPDATE mp3_metadata
+			SET
+				name         = ?,
+				artist       = ?,
+				album        = ?,
+				track_number = ?,
+				genre        = ?,
+				year         = ?
+			WHERE id = :id OR file_name = :file_name
+		`)
+		.run(
+			{
+				":id": suggestData.id,
+				":file_name": `${suggestData.id}.mp3`,
+			},
+			metaData.name,
+			metaData.creator,
+			metaData.album,
+			metaData.track,
+			metaData.genre,
+			metaData.year,
+		);
 
 	return metaData;
 }
@@ -137,12 +163,12 @@ async function start() {
 			database
 				.prepare(`
 					INSERT INTO
-						mp3_metadata (id, file_name)
+						mp3_metadata (id, file_name, name, artist)
 					VALUES
-						(?, ?)
+						(?, ?, ?, ?)
 					ON CONFLICT (id) DO NOTHING
 				`)
-				.run(videoInfo.id, path.basename(mp3Path));
+				.run(videoInfo.id, path.basename(mp3Path), videoInfo.title, videoInfo.author.name);
 		}
 
 		// Downloads the highest resolution thumbnail immediately if it does not already exist
@@ -163,18 +189,29 @@ async function start() {
 		}
 	}
 
+	// TODO: Add prompt for playlists batch metadata editing here
+
+	// Info metadata edits need: Original file path, optional thumbnail path, suggest info (include existing metadata)
 	// TODO: Ask for bulk updates if there are multiple downloads then get more specific
 	//       Allow returning to the bulk updates menu
 	for(const videoInfo of downloadList.videos) {
 		console.log(`========== Asking for MP3 Metadata for ${videoInfo.title} ==========`);
+		const mp3Metadata = database
+			.prepare(`
+				SELECT *
+				FROM mp3_metadata
+				WHERE id = ? OR file_name = ?
+				LIMIT 1
+			`)
+			.get(videoInfo.id, `${videoInfo.id}.mp3`);
 
 		// TODO: Write metadata directly to the database instead of storing it during runtime
 		//       This function should just take in the video id instead of suggestion data, along with some supplementary album data if applicable
-		const metaData = await metaDataPrompt({});
+		const metaData = await metaDataPrompt(mp3Metadata);
 
 		// TODO: Move actually baking in the MP3 metadata into the final step
 		console.log("========== Adding Metadata to MP3 =========");
-		const downloadedPath = await annotateMp3(downloadedPath, metaData);
+		const downloadedPath = await annotateMp3(path.resolve(SOURCES_DIR, `${videoInfo.id}.mp3`), metaData);
 		console.log(`Final Result Saved To: ${downloadedPath}`);
 	}
 }

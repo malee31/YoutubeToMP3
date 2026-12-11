@@ -4,15 +4,17 @@ const ProgressBar = require("progress");
 const ffmpeg = require("ffmpeg");
 
 module.exports = function annotateMp3(filePath, metaData) {
-	const saveTo = path.resolve(RESULTS_DIR, metaData.fileName);
+	const saveTo = path.resolve(RESULTS_DIR, `${metaData.name}.mp3`);
 
 	return new Promise(async (resolve, reject) => {
 		let progressBar = new ProgressBar(" :percent [:bar]", { total: 100 });
 
+		console.log(`Muxing: ${filePath}`);
+		console.log(`Muxing: ${metaData.coverLocation}`);
 		const ffmpegProcess = await ffmpeg(filePath);
 		ffmpegProcess
 			.setAudioCodec("mp3")
-			.addInput(path.resolve(RESULTS_DIR, metaData.coverLocation))
+			.addInput(metaData.coverLocation)
 			.addCommand('-map_metadata', '0')
 			.addCommand('-map', '0:0')
 			.addCommand('-map', '1:0')
@@ -39,9 +41,9 @@ module.exports = function annotateMp3(filePath, metaData) {
 		checkAndSet("creator", "composer");
 		checkAndSet("creator", "artist");
 		checkAndSet("creator", "album_artist");
-		checkAndSet("title");
+		checkAndSet("name", "title");
 		checkAndSet("album");
-		checkAndSet("track");
+		checkAndSet("track_number", "track");
 		checkAndSet("genre");
 		checkAndSet("year");
 		// checkAndSet("grouping");
