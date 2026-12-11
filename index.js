@@ -10,6 +10,7 @@ const downloadMp3 = require("./src/utils/downloadMp3");
 const annotateMp3 = require("./src/utils/annotateMp3");
 const selectBestThumbnail = require("./src/utils/selectBestThumbnail");
 const { SOURCES_DIR, THUMBNAILS_DIR } = require("./src/constants");
+const { database } = require("./src/database");
 
 PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
 PS.Configurer.inquirer.registerPrompt("file-tree", require("inquirer-file-tree-selection-prompt"));
@@ -122,37 +123,60 @@ async function metaDataPrompt(suggestData) {
 async function start() {
 	const downloadList = await urlPrompt();
 	console.log(`========== Downloading ${downloadList.videos.length} Videos ==========`);
-	console.log("========== Download Started ==========");
 	for(const videoInfo of downloadList.videos) {
+		console.log(`========== Downloading ${videoInfo.title} ==========`);
+		const mp3Path = path.resolve(SOURCES_DIR, `${videoInfo.id}.mp3`);
+		const thumbnailPath = path.resolve(THUMBNAILS_DIR, `${videoInfo.id}.jpg`);
+
 		// Download only if the source does not already exist
 		try {
-			await fs.access(path.resolve(SOURCES_DIR, `${videoInfo.id}.mp3`));
+			await fs.access(mp3Path);
 			console.log(`Video ${videoInfo.title} is already downloaded! Reusing the file`);
 		} catch (err) {
-			// TODO: Insert the fresh download into the metadata table immediately
 			await downloadMp3(await ytdl.getInfo(videoInfo.id));
-
+			database
+				.prepare(`
+					INSERT INTO
+						mp3_metadata (id, file_name)
+					VALUES
+						(?, ?)
+					ON CONFLICT (id) DO NOTHING
+				`)
+				.run(videoInfo.id, path.basename(mp3Path));
 		}
 
-		// TODO: Download the default thumbnail immediately if it does not exist
+		// Downloads the highest resolution thumbnail immediately if it does not already exist
 		try {
-			await fs.access(path.resolve(THUMBNAILS_DIR, `${videoInfo.id}.jpg`));
+			await fs.access(thumbnailPath);
 			console.log(`Thumbnail for ${videoInfo.title} is already downloaded! Reusing the file`);
 		} catch (err) {
-			// TODO: Update the fresh download into the metadata table immediately
-			await downloadUrl(`https://i.ytimg.com/vi/${videoInfo.id}/maxresdefault.jpg`, path.resolve(THUMBNAILS_DIR, `${videoInfo.id}.jpg`));
-			// await downloadUrl(selectBestThumbnail(videoInfo.thumbnails), path.resolve(THUMBNAILS_DIR, `${videoInfo.id}.jpg`));
+			// TODO: Prompt for an alternative thumbnail or try one from the video info on failure
+			//       Default to the default cover image if all else fails
+			await downloadUrl(`https://i.ytimg.com/vi/${videoInfo.id}/maxresdefault.jpg`, thumbnailPath);
+			database
+				.prepare(`
+					UPDATE mp3_metadata
+					SET thumbnail_name = ?
+					WHERE id = ?
+				`)
+				.run(path.basename(thumbnailPath), videoInfo.id);
 		}
 	}
 
 	// TODO: Ask for bulk updates if there are multiple downloads then get more specific
 	//       Allow returning to the bulk updates menu
-	console.log("========== Asking for MP3 Metadata =========");
-	const metaData = await metaDataPrompt({});
-	console.log("========== Adding Metadata to MP3 =========");
-	const downloadedPath = await annotateMp3(downloadedPath, metaData);
+	for(const videoInfo of downloadList.videos) {
+		console.log(`========== Asking for MP3 Metadata for ${videoInfo.title} ==========`);
 
-	console.log(`Final Result Saved To: ${downloadedPath}`);
+		// TODO: Write metadata directly to the database instead of storing it during runtime
+		//       This function should just take in the video id instead of suggestion data, along with some supplementary album data if applicable
+		const metaData = await metaDataPrompt({});
+
+		// TODO: Move actually baking in the MP3 metadata into the final step
+		console.log("========== Adding Metadata to MP3 =========");
+		const downloadedPath = await annotateMp3(downloadedPath, metaData);
+		console.log(`Final Result Saved To: ${downloadedPath}`);
+	}
 }
 
 start()
