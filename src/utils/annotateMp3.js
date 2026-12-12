@@ -1,7 +1,8 @@
 const path = require("path");
-const { RESULTS_DIR } = require("../constants");
-const ProgressBar = require("progress");
 const ffmpeg = require("ffmpeg");
+const ProgressBar = require("progress");
+const cropSquare = require("../utils/cropSquare");
+const { RESULTS_DIR } = require("../constants");
 
 module.exports = function annotateMp3(filePath, metaData) {
 	const saveTo = path.resolve(RESULTS_DIR, `${metaData.name}.mp3`);
@@ -14,7 +15,7 @@ module.exports = function annotateMp3(filePath, metaData) {
 		const ffmpegProcess = await ffmpeg(filePath);
 		ffmpegProcess
 			.setAudioCodec("mp3")
-			.addInput(metaData.coverLocation)
+			.addInput(metadata.coverLocation)
 			.addCommand('-map_metadata', '0')
 			.addCommand('-map', '0:0')
 			.addCommand('-map', '1:0')
