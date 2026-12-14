@@ -18,7 +18,8 @@
 		"inquirer-autocomplete-prompt": "^1.4.0",
 		"inquirer-file-tree-selection-prompt": "^1.0.12",
 		"progress": "^2.0.3",
-		"prompt-set": "^4.0.1"
+		"prompt-set": "^4.0.1",
+		"sharp": "^0.35.6"
 	},
 	"engines": {
 		"node": ">=26.11.0"

@@ -12,10 +12,15 @@ module.exports = function annotateMp3(filePath, metaData) {
 
 		console.log(`Muxing: ${filePath}`);
 		console.log(`Muxing: ${metaData.coverLocation}`);
+
+		// TODO: Move the cropping to the image downloading phase and ask if it is desired
+		const squarePath = path.resolve(path.dirname(metaData.coverLocation), `square-${path.basename(metaData.coverLocation)}`)
+		await cropSquare(metaData.coverLocation, squarePath);
+
 		const ffmpegProcess = await ffmpeg(filePath);
 		ffmpegProcess
 			.setAudioCodec("mp3")
-			.addInput(metadata.coverLocation)
+			.addInput(squarePath)
 			.addCommand('-map_metadata', '0')
 			.addCommand('-map', '0:0')
 			.addCommand('-map', '1:0')
