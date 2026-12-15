@@ -9,7 +9,6 @@ const { DOWNLOAD_DIR, THUMBNAILS_DIR } = require("./constants");
 const DEFAULT_IMAGE_PATH = process.env.DEFAULT_IMAGE_PATH || path.resolve(DOWNLOAD_DIR, "../resources/default.png");
 
 PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
-PS.Configurer.inquirer.registerPrompt("file-tree", require("inquirer-file-tree-selection-prompt"));
 
 module.exports = async function metaDataPrompt(suggestData) {
 	const suggest = (suggestion, suggestText = "Suggested:") => suggestion ? ` [${suggestText} ${suggestion}]` : "";
@@ -21,16 +20,21 @@ module.exports = async function metaDataPrompt(suggestData) {
 				optionName: `Edit MP3 name: ${suggestData.name || "N/A"}`,
 				message: `What would you like to name the file? (Press Tab to choose a suggestion below or keep blank to use '${suggestData.name || ""}')`,
 				type: "autocomplete",
-				source: async (ans, text) => {
-					text = typeof text === "string" ? text : "";
-					const choices = [suggestData.name || ""].concat(
-						(suggestData.name || "").split(/[~@*=_|:"'(){}\[\]\\\/\-]+/g)
-							.map(str => str.trim())
-							.filter(str => str.length > 0)
-							.filter((str, index, arr) => index === arr.indexOf(str))
-							.sort()
-					);
-					return fuzzy.filter(text, choices).map(text => text.string);
+				source: async (ans, term) => {
+					term = typeof term === "string" ? term : "";
+					const choices = [term, suggestData.name || ""]
+						.filter(text => Boolean(text))
+						.concat(
+							(suggestData.name || "").split(/[~@*=_|:"'(){}\[\]\\\/\-]+/g)
+								.map(str => str.trim())
+								.filter(str => str.length > 0)
+								.filter((str, index, arr) => index === arr.indexOf(str))
+								.sort()
+						);
+
+					return fuzzy
+						.filter(term, choices)
+						.map(text => text.string);
 				},
 				suggestOnly: true,
 				emptyText: "No Suggestions",
@@ -47,9 +51,9 @@ module.exports = async function metaDataPrompt(suggestData) {
 				editable: true
 			},
 			{
-				name: "creator",
-				optionName: `Edit Creator Name: ${suggestData.artist || ""}`,
-				message: `${suggest(suggestData.artist || "")} Who is the Creator? (Leave Blank to Skip)`,
+				name: "artist",
+				optionName: `Edit Artist Name: ${suggestData.artist || ""}`,
+				message: `${suggest(suggestData.artist || "")} Who is the Artist? (Leave Blank to Skip)`,
 				default: suggestData.artist || "",
 				value: "",
 				editable: true
@@ -63,7 +67,7 @@ module.exports = async function metaDataPrompt(suggestData) {
 				editable: true
 			},
 			{
-				name: "track",
+				name: "track_number",
 				optionName: `Edit Track Number: ${suggestData.track_number || "N/A"}`,
 				message: "What is the Track Number? (Leave Blank to Skip)",
 				default: suggestData.track_number ? suggestData.track_number.toString() : "",
@@ -97,20 +101,28 @@ module.exports = async function metaDataPrompt(suggestData) {
 	const metaData = await Set.start();
 
 	if(!metaData.coverLocation?.startsWith("https://")) {
-		const thumbnailPath = path.resolve(THUMBNAILS_DIR, metaData.coverLocation);
+		const thumbnailPath = path.resolve(THUMBNAILS_DIR, metaData.coverLocation || suggestData.thumbnail_name);
 
-		console.warn(`URLs must start with https, so using ${thumbnailPath} instead`);
+		console.log(`Loading thumbnail from ${thumbnailPath}`);
 		try {
 			await access(thumbnailPath);
 			metaData.coverLocation = thumbnailPath;
-		} catch (err) {
+		} catch(err) {
 			metaData.coverLocation = DEFAULT_IMAGE_PATH;
-			console.warn(`Unable to download an image.\nDefaulting to image stored at [${DEFAULT_IMAGE_PATH}]`);
+			console.warn(`Unable to load an image at that path.\nDefaulting to image stored at [${DEFAULT_IMAGE_PATH}]`);
 		}
 	} else {
 		console.log(`Downloading Image from [${metaData.coverLocation}]`);
 		metaData.coverLocation = await downloadUrl(metaData.coverLocation, path.resolve(THUMBNAILS_DIR, suggestData.thumbnail_name));
 	}
+
+	// Fix default values
+	metaData.name = metaData.name || suggestData.name;
+	metaData.artist = metaData.artist || suggestData.artist || null;
+	metaData.album = metaData.album || suggestData.album || null;
+	metaData.track_number = metaData.track_number || suggestData.track_number || null;
+	metaData.genre = metaData.genre || suggestData.genre || null;
+	metaData.year = metaData.year || suggestData.year || null;
 
 	database
 		.prepare(`
@@ -130,9 +142,9 @@ module.exports = async function metaDataPrompt(suggestData) {
 				":file_name": `${suggestData.id}.mp3`,
 			},
 			metaData.name,
-			metaData.creator,
+			metaData.artist,
 			metaData.album,
-			metaData.track,
+			metaData.track_number,
 			metaData.genre,
 			metaData.year,
 		);

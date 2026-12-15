@@ -1,6 +1,7 @@
 require("dotenv").config({ quiet: true });
 const fs = require("fs/promises");
 const path = require("path");
+const { confirm, input, number } = require("@inquirer/prompts");
 const ytdl = require("./src/utils/ytdl");
 const { database } = require("./src/database");
 const urlPrompt = require("./src/urlPrompt");
@@ -23,14 +24,13 @@ async function start() {
 		try {
 			await fs.access(mp3Path);
 			console.log(`Video ${videoInfo.title} is already downloaded! Reusing the file`);
-		} catch (err) {
+		} catch(err) {
 			await downloadMp3(await ytdl.getInfo(videoInfo.id));
 			database
 				.prepare(`
 					INSERT INTO
 						mp3_metadata (id, file_name, name, artist)
-					VALUES
-						(?, ?, ?, ?)
+					VALUES (?, ?, ?, ?)
 					ON CONFLICT (id) DO NOTHING
 				`)
 				.run(videoInfo.id, path.basename(mp3Path), videoInfo.title, videoInfo.author.name);
@@ -40,7 +40,7 @@ async function start() {
 		try {
 			await fs.access(thumbnailPath);
 			console.log(`Thumbnail for ${videoInfo.title} is already downloaded! Reusing the file`);
-		} catch (err) {
+		} catch(err) {
 			// TODO: Prompt for an alternative thumbnail or try one from the video info on failure
 			//       Default to the default cover image if all else fails
 			await downloadUrl(`https://i.ytimg.com/vi/${videoInfo.id}/maxresdefault.jpg`, thumbnailPath);
@@ -56,6 +56,84 @@ async function start() {
 
 	// TODO: Add prompt for playlists batch metadata editing here
 	//       Allow setting the thumbnail in bulk
+	if(downloadList.album) {
+		const setCommon = await confirm({
+			message: "Do you want to set a default album and artist name for all the videos?",
+			default: true
+		});
+
+		if(setCommon) {
+			const albumName = await input({
+				message: "What is the album name?",
+				required: true
+			});
+			const artistName = await input({
+				message: "What is the artist name?",
+				required: true
+			});
+			for(const videoInfo of downloadList.videos) {
+				database
+					.prepare(`
+						UPDATE mp3_metadata
+						SET album  = ?,
+						    artist = ?
+						WHERE id = :id OR file_name = :file_name
+					`)
+					.run(
+						{
+							":id": videoInfo.id,
+							":file_name": `${videoInfo.id}.mp3`,
+						},
+						albumName,
+						artistName,
+					);
+			}
+
+			const year = await number({
+				message: "What is the release year?",
+				required: false,
+				default: null
+			});
+			for(const videoInfo of downloadList.videos) {
+				if(!year) break;
+				database
+					.prepare(`
+						UPDATE mp3_metadata
+						SET year = ?
+						WHERE id = :id OR file_name = :file_name
+					`)
+					.run(
+						{
+							":id": videoInfo.id,
+							":file_name": `${videoInfo.id}.mp3`,
+						},
+						year,
+					);
+			}
+
+			const genre = await input({
+				message: "What is the genre?",
+				required: false,
+				default: ""
+			});
+			for(const videoInfo of downloadList.videos) {
+				if(!genre) break;
+				database
+					.prepare(`
+						UPDATE mp3_metadata
+						SET genre = ?
+						WHERE id = :id OR file_name = :file_name
+					`)
+					.run(
+						{
+							":id": videoInfo.id,
+							":file_name": `${videoInfo.id}.mp3`,
+						},
+						genre,
+					);
+			}
+		}
+	}
 
 	// Info metadata edits need: Original file path, optional thumbnail path, suggest info (include existing metadata)
 	// TODO: Ask for bulk updates if there are multiple downloads then get more specific

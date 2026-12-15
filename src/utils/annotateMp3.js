@@ -17,12 +17,14 @@ module.exports = function annotateMp3(filePath, metaData) {
 		const squarePath = path.resolve(path.dirname(metaData.coverLocation), `square-${path.basename(metaData.coverLocation)}`)
 		await cropSquare(metaData.coverLocation, squarePath);
 
-		const ffmpegProcess = await ffmpeg(filePath);
+		const ffmpegProcess = await ffmpeg(filePath, { overwrite: true });
 		ffmpegProcess
 			.setAudioCodec("mp3")
 			.addInput(squarePath)
 			.addCommand('-map_metadata', '0')
+			// Copy the first input file (original audio) into the sole output file
 			.addCommand('-map', '0:0')
+			// Copy the second input file (thumbnail) into the sole output file
 			.addCommand('-map', '1:0')
 			.addCommand('-c', 'copy')
 			.addCommand('-id3v2_version', '3')
@@ -61,6 +63,7 @@ module.exports = function annotateMp3(filePath, metaData) {
 		// checkAndSet("comment");
 		// checkAndSet("copyright");
 		// checkAndSet("lyrics");
-		return ffmpegProcess.save(saveTo);
+		return ffmpegProcess
+			.save(saveTo);
 	});
 }
