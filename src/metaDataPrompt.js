@@ -1,26 +1,24 @@
 const path = require("path");
 const { access } = require("fs/promises");
 const fuzzy = require("fuzzy");
-const PS = require("prompt-set");
+const { PromptSet } = require("prompt-set");
 const { database } = require("./database");
 const downloadUrl = require("./utils/downloadUrl");
 const { DOWNLOAD_DIR, THUMBNAILS_DIR } = require("./constants");
 
 const DEFAULT_IMAGE_PATH = process.env.DEFAULT_IMAGE_PATH || path.resolve(DOWNLOAD_DIR, "../resources/default.png");
 
-PS.Configurer.inquirer.registerPrompt("autocomplete", require("inquirer-autocomplete-prompt"));
-
 module.exports = async function metaDataPrompt(suggestData) {
 	const suggest = (suggestion, suggestText = "Suggested:") => suggestion ? ` [${suggestText} ${suggestion}]` : "";
 
-	const Set = PS.PromptSet()
+	const Set = new PromptSet()
 		.addNew([
 			{
 				name: "name",
 				optionName: `Edit MP3 name: ${suggestData.name || "N/A"}`,
 				message: `What would you like to name the file? (Press Tab to choose a suggestion below or keep blank to use '${suggestData.name || ""}')`,
-				type: "autocomplete",
-				source: async (ans, term) => {
+				type: "search",
+				source: async (term) => {
 					term = typeof term === "string" ? term : "";
 					const choices = [term, suggestData.name || ""]
 						.filter(text => Boolean(text))
