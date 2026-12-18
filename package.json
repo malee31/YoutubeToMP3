@@ -4,8 +4,7 @@
 	"description": "Convert a YouTube Video from a YouTube URL to a playable MP3 with an image and meta data",
 	"main": "index.js",
 	"scripts": {
-		"start": "node .",
-		"convert": "node . true"
+		"start": "node ."
 	},
 	"author": "Marvin Lee",
 	"license": "ISC",
