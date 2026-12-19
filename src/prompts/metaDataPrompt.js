@@ -1,10 +1,10 @@
 const path = require("path");
 const { access } = require("fs/promises");
 const fuzzy = require("fuzzy");
-const { PromptSet } = require("prompt-set");
-const { database } = require("./database");
-const downloadUrl = require("./utils/downloadUrl");
-const { DOWNLOAD_DIR, THUMBNAILS_DIR } = require("./constants");
+const { PromptSet } = require("../prompt-set");
+const { database } = require("../database");
+const downloadUrl = require("../utils/downloadUrl");
+const { DOWNLOAD_DIR, THUMBNAILS_DIR } = require("../constants");
 
 const DEFAULT_IMAGE_PATH = process.env.DEFAULT_IMAGE_PATH || path.resolve(DOWNLOAD_DIR, "../resources/default.png");
 

@@ -1,7 +1,7 @@
 const { checkbox, input, select } = require("@inquirer/prompts");
 const { parsePlaylistId, parseVideoId } = require("@distube/ytdl-core");
-const ytdl = require("./utils/ytdl");
-const getPlaylist = require("./cache/getPlaylist");
+const ytdl = require("../utils/ytdl");
+const getPlaylist = require("../cache/getPlaylist");
 
 /**
  * @typedef {Object} UrlPromptResponse
