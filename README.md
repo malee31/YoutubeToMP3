@@ -5,4 +5,12 @@ Easily convert videos from YouTube into MP3s, complete with song titles, artist 
 Simply copy this project into a folder by downloading it as a zip file or using git and run `npm install`.  
 After the dependencies finish installing, run `npm run start` and follow the prompts!  
 
+# Features
+* Downloading single videos
+* Downloading subsets or entire playlists
+* Caching downloads and metadata for redownloads
+* Persisting MP3 metadata from prompts in a simple SQLite3 database
+* Setting arbitrary MP3 cover photos or utilizing the upscaled thumbnail image as a cover photo
+* Automatic cover photo cropping
+
 ###### Note: YTDL (and this project by extension) is meant for non-copyrighted material so try this script out on NoCopyrightSounds or some content that you own or have permission to download from

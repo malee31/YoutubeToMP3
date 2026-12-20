@@ -1,7 +1,7 @@
 const path = require("path");
 const { access } = require("fs/promises");
 const fuzzy = require("fuzzy");
-const { PromptSet } = require("../prompt-set");
+const { PromptSet } = require("prompt-set");
 const { database } = require("../database");
 const downloadUrl = require("../utils/downloadUrl");
 const { DOWNLOAD_DIR, THUMBNAILS_DIR } = require("../constants");
