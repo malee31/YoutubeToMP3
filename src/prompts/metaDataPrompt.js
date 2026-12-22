@@ -37,6 +37,10 @@ module.exports = async function metaDataPrompt(suggestData) {
 				suggestOnly: true,
 				emptyText: "No Suggestions",
 				value: suggestData.name || "",
+				postProcess: promptlet => {
+					promptlet.optionName = promptlet.optionName.split(": ")[0] + `: ${promptlet.value}`;
+					promptlet.info.message = `What would you like to name the file? (Press Tab to choose a suggestion below or keep blank to use '${promptlet.value || ""}')`;
+				},
 				default: suggestData.name || "",
 				editable: true
 			},
@@ -46,6 +50,9 @@ module.exports = async function metaDataPrompt(suggestData) {
 				message: "Provide an image URL or existing thumbnail file name to use as a cover photo (Default: Downloaded video thumbnail)",
 				default: suggestData.thumbnail_name,
 				value: suggestData.thumbnail_name,
+				postProcess: promptlet => {
+					promptlet.optionName = promptlet.optionName.split(": ")[0] + `: ${promptlet.value}`;
+				},
 				editable: true
 			},
 			{
@@ -54,6 +61,9 @@ module.exports = async function metaDataPrompt(suggestData) {
 				message: `${suggest(suggestData.artist || "")} Who is the Artist? (Leave Blank to Skip)`,
 				default: suggestData.artist || "",
 				value: "",
+				postProcess: promptlet => {
+					promptlet.optionName = promptlet.optionName.split(": ")[0] + `: ${promptlet.value}`;
+				},
 				editable: true
 			},
 			{
@@ -62,6 +72,10 @@ module.exports = async function metaDataPrompt(suggestData) {
 				message: "What is the Album Name? (Leave Blank to Skip)",
 				default: suggestData.album || "",
 				value: "",
+				satisfied: Boolean(suggestData.album),
+				postProcess: promptlet => {
+					promptlet.optionName = promptlet.optionName.split(": ")[0] + `: ${promptlet.value}`;
+				},
 				editable: true
 			},
 			{
@@ -70,6 +84,9 @@ module.exports = async function metaDataPrompt(suggestData) {
 				message: "What is the Track Number? (Leave Blank to Skip)",
 				default: suggestData.track_number ? suggestData.track_number.toString() : "",
 				value: "",
+				postProcess: promptlet => {
+					promptlet.optionName = promptlet.optionName.split(": ")[0] + `: ${promptlet.value}`;
+				},
 				prerequisites: ["album"],
 				allowBlank: true,
 				editable: true
@@ -80,6 +97,9 @@ module.exports = async function metaDataPrompt(suggestData) {
 				message: "What is the Genre? (Leave Blank to Skip)",
 				default: suggestData.genre || "",
 				value: "",
+				postProcess: promptlet => {
+					promptlet.optionName = promptlet.optionName.split(": ")[0] + `: ${promptlet.value}`;
+				},
 				allowBlank: true,
 				editable: true
 			},
@@ -90,6 +110,9 @@ module.exports = async function metaDataPrompt(suggestData) {
 				validate: val => /^[12][0-9]{3}$/.test(val),
 				default: suggestData.year ? suggestData.year.toString() : "",
 				value: "",
+				postProcess: promptlet => {
+					promptlet.optionName = promptlet.optionName.split(": ")[0] + `: ${promptlet.value}`;
+				},
 				allowBlank: true,
 				editable: true
 			}
