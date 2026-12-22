@@ -45,10 +45,10 @@ module.exports = function annotateMp3(filePath, metaData) {
 			if(!name) name = prop;
 			if(metaData[prop]) ffmpegProcess.addCommand('-metadata', `${name}=${metaData[prop]}`);
 		};
-		checkAndSet("creator", "author");
-		checkAndSet("creator", "composer");
-		checkAndSet("creator", "artist");
-		checkAndSet("creator", "album_artist");
+		checkAndSet("artist", "author");
+		checkAndSet("artist", "composer");
+		checkAndSet("artist", "artist");
+		checkAndSet("artist", "album_artist");
 		checkAndSet("name", "title");
 		checkAndSet("album");
 		checkAndSet("track_number", "track");

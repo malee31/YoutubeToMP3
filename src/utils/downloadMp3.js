@@ -34,10 +34,11 @@ function convertToMp3(inputFile, outputPath) {
 module.exports = async function downloadMp3(info) {
 	const format = chooseFormat(info.formats, {
 		quality: Quality.HighestAudio,
+		// Setting these additional filters is preferable, but fails for certain videos
 		filter: {
-			hasVideo: false,
-			hasAudio: true,
-			audioCodec: "opus"
+			// hasVideo: false,
+			// hasAudio: true,
+			// audioCodec: "opus"
 		}
 	});
 	const ytDownloadPath = path.resolve(SOURCES_DIR, `original-${info.videoDetails.id}.${format.container}`);
