@@ -132,6 +132,33 @@ async function start() {
 						genre,
 					);
 			}
+
+			const autonumber = await confirm({
+				message: "Do you want me to automatically number the tracks based on its playlist position?",
+				required: true,
+				default: false
+			});
+			for(const videoInfo of downloadList.videos) {
+				if(!autonumber) break;
+
+				const number = downloadList.album.videos.findIndex(video => video.id === videoInfo.id) + 1;
+				if(number <= 0) throw new TypeError(`Could not find video ${videoInfo.id} in the playlist. It should have originated from this playlist, so this is a code logic issue`);
+
+				console.log(`Giving track number ${number} to ${videoInfo.title}`);
+				database
+					.prepare(`
+						UPDATE mp3_metadata
+						SET track_number = ?
+						WHERE id = :id OR file_name = :file_name
+					`)
+					.run(
+						{
+							":id": videoInfo.id,
+							":file_name": `${videoInfo.id}.mp3`,
+						},
+						number,
+					);
+			}
 		}
 	}
 
