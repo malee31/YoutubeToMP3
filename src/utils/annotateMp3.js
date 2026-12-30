@@ -26,6 +26,8 @@ module.exports = function annotateMp3(filePath, metaData) {
 			.addCommand('-map', '0:0')
 			// Copy the second input file (thumbnail) into the sole output file
 			.addCommand('-map', '1:0')
+			// Copy any existing metadata for processing existing MP3s
+			.addCommand('-map_metadata', '0')
 			.addCommand('-c', 'copy')
 			.addCommand('-id3v2_version', '3')
 			.on("error", err => {
