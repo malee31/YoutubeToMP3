@@ -34,28 +34,36 @@ const { RESULTS_DIR, THUMBNAILS_DIR, SOURCES_DIR } = require("./src/constants");
 	const metadata = {
 		name: tags.title || originalFileName,
 		thumbnail_name: mp3ThumbnailPath,  // Written to by thumbnail extraction later
-		artist: tags.artist || tags.album_artist || tags.author,
-		album: tags.album,
+		artist: tags.artist || tags.album_artist || tags.author || null,
+		album: tags.album || null,
 		track_number: parseInt(tags.track) || null,
-		genre: tags.genre,
+		genre: tags.genre || null,
 		year: parseInt(tags.year) || null,
 	}
 	console.log("Raw metadata:", tags);
 
 	// Extract thumbnail from existing MP3
 	// TODO: Unsure what happens if no thumbnail exists yet. It should ideally noop
-	const ffmpegProcess = await ffmpeg(mp3SourcePath, { overwrite: true });
-	await ffmpegProcess
-		.addCommand('-vcodec', 'copy')
-		.addOutputOption('-an')
-		.on("error", err => {
-			console.log("Something went wrong while extracting thumbnail from MP3");
-			reject(err);
-		})
-		.on("end", () => {
-			console.log('========== Converted ==========');
-		})
-		.save(mp3ThumbnailPath);
+	try {
+		const ffmpegProcess = await ffmpeg(mp3SourcePath, { overwrite: true });
+		await ffmpegProcess
+			.addCommand('-vcodec', 'copy')
+			.addOutputOption('-an')
+			.on("error", err => {
+				console.log("Something went wrong while extracting thumbnail from MP3");
+				reject(err);
+			})
+			.on("end", () => {
+				console.log('========== Converted ==========');
+			})
+			.save(mp3ThumbnailPath);
+	} catch (err) {
+		console.warn("No thumbnail could be extracted for reuse. If this is expected, you can ignore this message");
+		metadata.thumbnail_name = path.resolve(THUMBNAILS_DIR, "missing.jpg")
+		// Delete existing placeholders from previous cases of this happening to prevent unintended image reuse
+		// Intentional no-op for errors
+		await fs.unlink(path.resolve(THUMBNAILS_DIR, "missing.jpg")).catch(() => {});
+	}
 
 	console.log("Extracted metadata:", metadata);
 	console.log("Change anything here");
@@ -82,7 +90,7 @@ const { RESULTS_DIR, THUMBNAILS_DIR, SOURCES_DIR } = require("./src/constants");
 		`)
 		.run(
 			path.basename(mp3SourcePath),
-			path.basename(mp3ThumbnailPath),
+			path.basename(metadata.thumbnail_name),
 			newMetadata.name,
 			newMetadata.artist,
 			newMetadata.album,
